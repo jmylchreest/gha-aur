@@ -12,14 +12,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {repo: awob, run: '51965071051', tag: v0.1.10, arch: aarch64, os: ubuntu-24.04-arm}
-          - {repo: clipferry, run: '51964774451', tag: v0.0.3, arch: x86_64, os: ubuntu-24.04}
-          - {repo: colophon, run: '51964634268', tag: v0.0.53, arch: x86_64, os: ubuntu-24.04}
-          - {repo: histui, run: '51965108899', tag: v0.0.14, arch: x86_64, os: ubuntu-24.04}
+          - {repo: clipferry, run: '51964774451', tag: v0.0.3, arch: aarch64, os: ubuntu-24.04-arm}
+          - {repo: colophon, run: '51964634268', tag: v0.0.53, arch: aarch64, os: ubuntu-24.04-arm}
+          - {repo: histui, run: '51965108899', tag: v0.0.14, arch: aarch64, os: ubuntu-24.04-arm}
           - {repo: keylightd, run: '51964803413', tag: v0.2.2, arch: aarch64, os: ubuntu-24.04-arm}
+          - {repo: recursh, run: '51965475121', tag: v0.0.6, arch: aarch64, os: ubuntu-24.04-arm}
           - {repo: refind-btrfs-snapshots, run: '51964871114', tag: v0.2.1, arch: aarch64, os: ubuntu-24.04-arm}
-          - {repo: rosec, run: '51966099104', tag: v0.2.4, arch: aarch64, os: ubuntu-24.04-arm}
-          - {repo: wayloupe, run: '51964461537', tag: v0.1.2, arch: x86_64, os: ubuntu-24.04}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 100
     steps:

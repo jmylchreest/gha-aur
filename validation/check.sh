@@ -9,7 +9,7 @@ install_local() {
     pacman -U --noconfirm "$@"
 }
 shopt -s nullglob
-siblings=(/siblings/*/package.pkg.tar.zst)
+siblings=(/siblings/*/package.pkg.tar*)
 if (( ${#siblings[@]} )); then install_local "${siblings[@]}"; fi
 if [[ $mode == build ]]; then
     cp -R /recipe/. .
@@ -21,23 +21,28 @@ if [[ $mode == build ]]; then
         fi
     fi
     runuser -u builder -- makepkg --check --noconfirm
-    for pkg in ./*.pkg.tar.zst; do
+    for pkg in ./*.pkg.tar ./*.pkg.tar.*; do
+        [[ $pkg != *.sig ]] || continue
         if [[ $(pacman -Qp "$pkg" | cut -d' ' -f1) == "$name" ]]; then
-            cp "$pkg" /output/package.pkg.tar.zst
+            artifact=/output/package.pkg.tar${pkg##*.pkg.tar}
+            cp "$pkg" "$artifact"
             break
         fi
     done
-    test -s /output/package.pkg.tar.zst
-    pacman -Qp /output/package.pkg.tar.zst
+    test -s "${artifact:?No matching archive}"
+    pacman -Qp "$artifact"
     # Keep lint dependencies out of the build environment until makepkg finishes.
     pacman -S --needed --noconfirm namcap
-    runuser -u builder -- namcap PKGBUILD /output/package.pkg.tar.zst
+    runuser -u builder -- namcap PKGBUILD "$artifact"
     exit
 fi
 [[ $mode == install ]]
-pkg=/candidate/package.pkg.tar.zst
-if [[ -f /previous/package.pkg.tar.zst ]]; then
-    install_local /previous/package.pkg.tar.zst
+candidate=(/candidate/package.pkg.tar*)
+previous=(/previous/package.pkg.tar*)
+other=(/other/package.pkg.tar*)
+pkg=${candidate[0]}
+if (( ${#previous[@]} )); then
+    install_local "${previous[0]}"
     old=$(pacman -Q "$name" | cut -d' ' -f2)
     new=$(pacman -Qp "$pkg" | cut -d' ' -f2)
     case $(vercmp "$new" "$old") in
@@ -45,8 +50,8 @@ if [[ -f /previous/package.pkg.tar.zst ]]; then
         0) echo "Same-version reinstall $old" ;;
         1) echo "Upgrade $old to $new" ;;
     esac
-elif [[ -f /other/package.pkg.tar.zst ]]; then
-    install_local /other/package.pkg.tar.zst
+elif (( ${#other[@]} )); then
+    install_local "${other[0]}"
     # pacman asks whether to remove the conflicting variant.
     pacman -U --ask 4 --noconfirm "$pkg"
     pacman -Qq > /installed
