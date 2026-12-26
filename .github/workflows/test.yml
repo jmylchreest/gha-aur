@@ -12,7 +12,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - run: python -m unittest test test_release
+      - run: python -m unittest test test_release test_validate
       - name: Exercise custom VCS recipes without root or publication credentials
         run: |
           work=$(mktemp -d)

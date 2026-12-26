@@ -2,8 +2,20 @@ name: Arch package preparation and AUR publication
 description: Prepare PKGBUILD and .SRCINFO files or publish verified package trees in a separate job.
 inputs:
   mode:
-    description: prepare, attachments, release or publish
+    description: prepare, plan, validate, attachments, release or publish
     default: prepare
+  validate:
+    description: Validation level (metadata, build or full)
+    default: metadata
+  architectures:
+    description: Architecture list for plan or one native architecture for validate
+    default: auto
+  smoke-tests:
+    description: JSON mapping of package names to smoke test argument lists
+    default: '{}'
+  upgrade-from:
+    description: JSON mapping of package names to previous AUR commit SHAs or HEAD
+    default: ''
   assets:
     description: Directory of local release archives for attachments mode
     default: ''
@@ -43,11 +55,23 @@ inputs:
   email:
     description: Git email
     default: ''
+outputs:
+  matrix:
+    description: Native runner matrix for prepared recipes
+    value: ${{ steps.execute.outputs.matrix }}
+  smoke-tests:
+    description: Validated smoke commands from the configuration
+    value: ${{ steps.execute.outputs.smoke }}
 runs:
   using: composite
   steps:
-    - shell: bash
+    - id: execute
+      shell: bash
       env:
+        VALIDATE: ${{ inputs.validate }}
+        ARCHITECTURES: ${{ inputs.architectures }}
+        SMOKE: ${{ inputs.smoke-tests }}
+        BASELINE: ${{ inputs.upgrade-from }}
         RECIPE: ${{ inputs.recipe }}
         CONFIG: ${{ inputs.config }}
         CONFIG_FILE: ${{ inputs.config-file }}
@@ -65,6 +89,10 @@ runs:
       run: |
         set -euo pipefail
         case "$MODE" in
+          plan|validate)
+            test -z "$AUR_KEY"
+            python3 -I -c 'import runpy, sys; sys.path.insert(0, sys.argv[1]); runpy.run_module("validate", run_name="__main__")' "$GITHUB_ACTION_PATH"
+            ;;
           release) test -z "$AUR_KEY"; python3 -I -c 'import runpy, sys; sys.path.insert(0, sys.argv[1]); runpy.run_module("release", run_name="__main__")' "$GITHUB_ACTION_PATH" ;;
           attachments)
             test -z "$AUR_KEY"

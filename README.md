@@ -230,3 +230,69 @@ If a local tool or pre-release build needs to read the same configuration,
 the literal block from that job. Adjust the path to match your workflow.
 The action reads YAML without evaluating GitHub expressions. Install
 PyYAML for standalone YAML inputs. The reusable workflow includes it.
+
+## Native package validation
+
+Use the [reusable workflow](https://github.com/jmylchreest/gha) for the normal
+preview and publication flow. The following inputs require a revision containing
+validation support. The original v1.0.0 release predates this feature.
+
+| Workflow input | Behaviour |
+|---|---|
+| `validate: metadata` | Default. Prepare the recipes and check release digests. |
+| `validate: build` | Also run makepkg including check() as a non-root user and print namcap diagnostics. |
+| `validate: full` | Also install, verify files, check ELF architecture and shared libraries, run configured smoke tests, switch variants and uninstall. |
+| `architectures: auto` | Plan native x86_64 and aarch64 jobs from the prepared .SRCINFO files. Narrow this to one architecture or a space-separated list. |
+| `upgrade-from` | Optional JSON mapping of package names to earlier AUR commit SHAs or HEAD for full validation. |
+
+For example, add these lines to the reusable workflow's `with` block to test a
+historical upgrade without publishing. Supply the previous commit from the AUR
+package repository, independent of the application tag.
+
+```yaml
+validate: full
+architectures: auto
+upgrade-from: '{"recursh-bin":"4b53c680b72e0db09803389d3c9fb2d1da3d4154"}'
+```
+
+Place smoke commands alongside `defaults` and `packages` in the same inline
+configuration. Each command runs as an ordinary user with a 30-second timeout.
+Supply an argument list with an executable installed by the package. The runner
+does not interpolate a shell command.
+
+```yaml
+smoke-tests:
+  recursh-bin: [/usr/bin/recursh, --help]
+  recursh-git: [/usr/bin/recursh, --help]
+```
+
+The standalone action exposes `mode: plan` on the preparation runner with
+Python and PyYAML. It returns `matrix` and `smoke-tests` JSON outputs.
+Use `mode: validate` on each native Linux runner with Docker, Python 3.11+,
+Git, curl and GnuPG. Pass the single architecture as `architectures`, the
+prepared directory as `directory`, and the smoke JSON as `smoke-tests`.
+Use ephemeral runners without secrets. Recipes and installation scripts
+execute inside containers. Only use trusted sources and reviewed AUR baselines.
+
+Each package gets a fresh build container based on an updated Arch base plus
+base-devel and its declared dependencies. Runtime checks start from a separate
+root without the build tools added by validation. ARM uses the signed Arch Linux
+ARM generic distribution and its own repositories. The ARM image disables the
+nested pacman filesystem sandbox because Docker blocks its Landlock setup.
+Package signature verification stays enabled. These are container tests.
+Boot, hardware access, PAM sessions, actual desktop rendering and systemd service
+startup require separate tests.
+
+Include all sibling recipes in the prepared set. Exact package names take
+priority, followed by a matching binary provider. Cycles and ambiguous choices
+fail planning. An any metapackage whose required siblings are unavailable on
+one architecture is omitted there. Packages declaring mutual conflicts within
+one family (base, -bin and -git) are switched in both directions. A baseline
+is built only for packages listed in `upgrade-from`. Equal versions are reported
+as reinstalls and downgrades fail. Git recipes follow the source ref specified
+in the recipe, so historical recipe commits alone do not freeze upstream Git.
+
+A failed build, missing library, failed smoke command or installation error
+blocks publication when validation is requested. Namcap messages are advisory.
+Inspect them even on successful jobs. The tested archives stay on the runner.
+The normal publication flow still uses the prepared recipes.

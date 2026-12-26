@@ -37,8 +37,8 @@ def configuration(root):
         data = tomllib.loads(path.read_text())
     else:
         data = {}
-    if not isinstance(data, dict) or data.keys() - {"defaults", "packages"}:
-        raise ValueError("Expected defaults and packages")
+    if not isinstance(data, dict) or data.keys() - {"defaults", "packages", "smoke-tests"}:
+        raise ValueError("Expected defaults, packages and smoke-tests")
     if not isinstance(data.get("defaults", {}), dict) or not isinstance(data.get("packages", {}), dict):
         raise ValueError("Expected mappings for defaults and packages")
     return data
