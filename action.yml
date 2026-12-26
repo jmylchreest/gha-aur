@@ -2,7 +2,7 @@ name: Arch package preparation and AUR publication
 description: Prepare PKGBUILD and .SRCINFO files or publish verified package trees in a separate job.
 inputs:
   mode:
-    description: prepare, attachments or publish
+    description: prepare, attachments, release or publish
     default: prepare
   assets:
     description: Directory of local release archives for attachments mode
@@ -65,6 +65,7 @@ runs:
       run: |
         set -euo pipefail
         case "$MODE" in
+          release) test -z "$AUR_KEY"; python3 -I -c 'import runpy, sys; sys.path.insert(0, sys.argv[1]); runpy.run_module("release", run_name="__main__")' "$GITHUB_ACTION_PATH" ;;
           attachments)
             test -z "$AUR_KEY"
             test -d "$ASSETS"

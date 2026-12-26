@@ -118,3 +118,10 @@ For GitHub release attachments before publication use `mode: attachments`
 with tag, assets (local directory) and directory (output). This renders
 all configured generated packages with Python 3.11+ using local assets only.
 Use prepare after release to generate .SRCINFO and verify downloads on Arch.
+
+Use `mode: release` in a separate Ubuntu job with gh, GH_TOKEN and contents
+write permission. Download the prepared artifact without checking out the
+application. Supply packages and tag. Each package gets a .PKGBUILD asset.
+Packages with local files also get a .aur.tar.xz bundle. Existing matching
+assets are skipped and different or unverifiable assets stop publication.
+The reusable workflow enables this by default for stable publication.
