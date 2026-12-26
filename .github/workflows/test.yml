@@ -16,9 +16,9 @@ jobs:
       - name: Exercise custom VCS recipes without root or publication credentials
         run: |
           work=$(mktemp -d)
-          cp common.py prepare.py test_git.py "$work/"
+          cp common.py prepare.py generate.py test_git.py test_generate.py "$work/"
           chown -R nobody "$work"
-          runuser -u nobody -- bash -ec 'cd "$1"; HOME="$1" python test_git.py' _ "$work"
+          runuser -u nobody -- bash -ec 'cd "$1"; HOME="$1" python test_git.py && python test_generate.py' _ "$work"
       - name: Prepare an empty metapackage
         run: |
           mkdir -p contrib/aur/demo

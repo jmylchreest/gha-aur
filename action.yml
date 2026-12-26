@@ -2,11 +2,29 @@ name: Arch package preparation and AUR publication
 description: Prepare PKGBUILD and .SRCINFO files or publish verified package trees in a separate job.
 inputs:
   mode:
-    description: prepare or publish
+    description: prepare, attachments or publish
     default: prepare
+  assets:
+    description: Directory of local release archives for attachments mode
+    default: ''
   packages:
     description: Space-separated allowlist of package bases
-    required: true
+    default: ''
+  recipe:
+    description: auto, generate, existing or template
+    default: auto
+  config:
+    description: Inline YAML generator configuration
+    default: ''
+  config-file:
+    description: YAML or TOML generator configuration
+    default: ''
+  description:
+    description: Generated package description
+    default: ''
+  license:
+    description: Generated package SPDX license
+    default: ''
   tag:
     description: Stable vX.Y.Z tag for release packages
     default: ''
@@ -30,6 +48,12 @@ runs:
   steps:
     - shell: bash
       env:
+        RECIPE: ${{ inputs.recipe }}
+        CONFIG: ${{ inputs.config }}
+        CONFIG_FILE: ${{ inputs.config-file }}
+        DESCRIPTION: ${{ inputs.description }}
+        LICENSE: ${{ inputs.license }}
+        ASSETS: ${{ inputs.assets }}
         MODE: ${{ inputs.mode }}
         TAG: ${{ inputs.tag }}
         CHECK_PKGVER: ${{ inputs.check-pkgver }}
@@ -41,12 +65,17 @@ runs:
       run: |
         set -euo pipefail
         case "$MODE" in
+          attachments)
+            test -z "$AUR_KEY"
+            test -d "$ASSETS"
+            python3 "$GITHUB_ACTION_PATH/generate.py" "${TAG#v}" "$ASSETS" "$OUTPUT"
+            ;;
           prepare)
             test -z "$AUR_KEY"
             if (( EUID == 0 )); then
               work=$(mktemp -d)
               cp -a . "$work/source"
-              cp "$GITHUB_ACTION_PATH"/{prepare.py,common.py} "$work/"
+              cp "$GITHUB_ACTION_PATH"/{prepare.py,common.py,generate.py} "$work/"
               chown -R nobody "$work"
               runuser -u nobody -- bash -ec 'cd "$1/source"; HOME="$1" python ../prepare.py "$2" "$3" "$1/ready" --check-pkgver "$4"' _ "$work" "$PACKAGES" "$TAG" "$CHECK_PKGVER"
               cp -r "$work/ready" "$OUTPUT"

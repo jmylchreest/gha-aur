@@ -48,3 +48,73 @@ It checks the pinned SSH host, stages all packages before pushing and verifies
 each remote commit. A partial push can be retried. Stable recipe revisions
 need a pkgrel increase. Existing releases with changed hashes are rejected.
 Run python test.py to exercise the publisher using a disposable local remote.
+
+## Generate binary packages
+
+For a conventional x86_64 release, no PKGBUILD is required. The following
+prepares example-bin in the owner/example repository.
+
+```yaml
+- uses: jmylchreest/gha-aur@main
+  with:
+    recipe: generate
+    tag: v1.2.3
+    description: Command line client for Example
+    license: MIT
+```
+
+This expects example_1.2.3_linux_amd64.tar.gz containing example, LICENSE
+and README.md. The default package provides and conflicts with example.
+Review dependencies and the generated files before publishing. The standalone
+action calculates hashes. The reusable workflow also verifies GitHub release
+digests. Always give publish an explicit packages allowlist.
+
+Use the default `recipe: auto` with an explicit packages list to mix generated
+packages and handwritten recipes. Only names declared under packages in
+`contrib/aur/packages.toml` use generation. A duplicate handwritten recipe
+fails validation. Select `existing` or `template` to bypass generation and
+select files without or with the .template suffix respectively. The normal
+release version and checksum updates still apply. Git recipes stay verbatim.
+
+```toml
+[defaults]
+license = "MIT"
+architectures = ["aarch64", "x86_64"]
+
+[packages.example-bin]
+description = "Example daemon and CLI"
+binaries = ["example", "examplectl"]
+services = ["contrib/example.service"]
+depends = ["glibc"]
+sbom = true
+```
+
+Alternatively use config-file for TOML or YAML, or config for inline YAML.
+YAML requires python-yaml. Both formats use defaults and packages mappings.
+Per-package values replace defaults. The description and license action
+inputs take precedence across all generated packages.
+
+* archive defaults to `{name}_{version}_linux_{cpu}.tar.gz`. Use root for
+  a directory inside the tarball. The name excludes -bin. The arch token
+  is x86_64, aarch64 or any. The cpu token is amd64, arm64 or any.
+  Multiple architectures must share an internal layout.
+* binaries lists archive paths installed under usr/bin. Use an empty list
+  for data packages. files maps archive paths to destinations under usr/
+  or etc/. services lists system units. sysusers holds literal sysusers.d text.
+* Set readme or license-file to false to omit those archive files. doc-name
+  and license-name override their package directories. local-license uses
+  the checkout LICENSE. sbom adds a sibling _sbom.spdx.json for a .tar.gz.
+* Instead of archive, raw maps release filenames to executable names.
+  downloads maps extra release files to destinations. Prefix a key with
+  repo/ for a file from the tagged repository. File mappings use mode 0644.
+* Set pkgrel for packaging revisions. depends, optdepends, provides,
+  conflicts, replaces, options and backup accept arrays of strings.
+  Use {version} and {name} in dependency declarations.
+* For complex build steps or installation hooks supply your own PKGBUILD.
+  Preparation validates archive members and metadata. It does not build
+  packages or infer runtime dependencies.
+
+For GitHub release attachments before publication use `mode: attachments`
+with tag, assets (local directory) and directory (output). This renders
+all configured generated packages with Python 3.11+ using local assets only.
+Use prepare after release to generate .SRCINFO and verify downloads on Arch.

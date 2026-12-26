@@ -1,5 +1,8 @@
 """Render a trusted recipe as an unprivileged Arch user. Never load a publishing key here."""
 import argparse
+import os
+
+from generate import configuration, generate, settings
 import hashlib
 import re
 import shutil
@@ -10,22 +13,34 @@ from pathlib import Path
 from common import fields, names, run, validate
 
 
-def checksum(url, cache):
+def fetch(url, cache):
     path = cache / hashlib.sha256(url.encode()).hexdigest()
     if not path.exists():
         if not url.startswith(("https://github.com/", "https://raw.githubusercontent.com/")):
             raise ValueError(f"Unsupported source {url}")
         run("curl", "-fsSL", "--retry", "3", "--proto", "=https", "-o", path.with_suffix(".part"), url)
         path.with_suffix(".part").rename(path)
-    with path.open("rb") as stream:
+    return path
+
+
+def checksum(url, cache):
+    with fetch(url, cache).open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def recipe_for(root, package):
+def candidates_for(root, package):
     candidates = []
     for path in root.glob("**/PKGBUILD*"):
         if path.is_file() and re.search(rf"""^pkgname=['"]?{re.escape(package)}['"]?$""", path.read_text(), re.M):
             candidates.append(path)
+    return candidates
+
+
+def recipe_for(root, package):
+    candidates = candidates_for(root, package)
+    strategy = os.getenv("RECIPE", "auto")
+    if strategy in ("template", "existing"):
+        candidates = [p for p in candidates if (p.suffix == ".template") == (strategy == "template")]
     if len(candidates) != 1:
         raise ValueError(f"Expected one recipe for {package}, found {candidates}")
     return candidates[0]
@@ -121,5 +136,36 @@ if __name__ == "__main__":
     args = parser.parse_args()
     cache = args.cache or args.output.parent / "aur-downloads"
     cache.mkdir(exist_ok=True, parents=True)
-    for name in names(args.packages):
-        render(name, args.root, args.output, args.tag, cache, args.check_pkgver)
+    strategy = os.getenv("RECIPE", "auto")
+    if strategy not in ("auto", "generate", "existing", "template"):
+        raise ValueError("Invalid recipe selection")
+    config = configuration(args.root) if strategy in ("auto", "generate") else {}
+    repo = os.getenv("GITHUB_REPOSITORY", "")
+    selected = args.packages or (repo.split("/")[-1] + "-bin" if strategy == "generate" else "")
+    for name in names(selected):
+        if strategy == "generate" or name in config.get("packages", {}):
+            if not re.fullmatch(r"v[0-9]+[.][0-9]+[.][0-9]+", args.tag):
+                raise ValueError("Expected a stable release tag")
+            if strategy == "auto" and candidates_for(args.root, name):
+                raise ValueError(f"Ambiguous generated and existing recipes for {name}")
+            if not config.get("packages"):
+                config["packages"] = {name: {}}
+            spec = settings(config, name)
+            for key in ("description", "license"):
+                if os.getenv(key.upper()):
+                    spec[key] = os.environ[key.upper()]
+            dest = args.output / name
+            dest.mkdir(parents=True)
+            def download(link):
+                if link == "LICENSE":
+                    return Path(shutil.copyfile("LICENSE", dest / link))
+                return fetch(link, cache)
+            recipe = generate(name, args.tag[1:], repo, spec, download)
+            (dest / "PKGBUILD").write_text(recipe)
+            run("bash", "-n", "PKGBUILD", cwd=dest)
+            info = run("makepkg", "--printsrcinfo", cwd=dest)
+            (dest / ".SRCINFO").write_text(info + "\n")
+            validate(dest, name)
+            print(name, args.tag, "generated", flush=True)
+        else:
+            render(name, args.root, args.output, args.tag, cache, args.check_pkgver)
