@@ -12,8 +12,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {repo: recursh, run: '51965475121', tag: v0.0.6, arch: aarch64, os: ubuntu-24.04-arm}
-          - {repo: clipferry, run: '51964774451', tag: v0.0.3, arch: x86_64, os: ubuntu-24.04}
+          - {repo: awob, run: '51965071051', tag: v0.1.10, arch: x86_64, os: ubuntu-24.04}
+          - {repo: colophon, run: '51964634268', tag: v0.0.53, arch: x86_64, os: ubuntu-24.04}
+          - {repo: histui, run: '51965108899', tag: v0.0.14, arch: x86_64, os: ubuntu-24.04}
+          - {repo: recursh, run: '51965475121', tag: v0.0.6, arch: x86_64, os: ubuntu-24.04}
+          - {repo: refind-btrfs-snapshots, run: '51964871114', tag: v0.2.1, arch: x86_64, os: ubuntu-24.04}
+          - {repo: rosec, run: '51966099104', tag: v0.2.4, arch: x86_64, os: ubuntu-24.04}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 100
     steps:
@@ -29,3 +33,5 @@ jobs:
           mode: validate
           validate: full
           architectures: ${{ matrix.arch }}
+          upgrade-from: ${{ matrix.repo == 'recursh' && '{"recursh-bin":"4b53c680b72e0db09803389d3c9fb2d1da3d4154"}' || '{}' }}
+          smoke-tests: ${{ matrix.repo == 'recursh' && '{"recursh-bin":["/usr/bin/recursh","--help"],"recursh-git":["/usr/bin/recursh","--help"]}' || '{}' }}

@@ -13,8 +13,8 @@ inputs:
   smoke-tests:
     description: JSON mapping of package names to smoke test argument lists
     default: '{}'
-  baseline:
-    description: Optional directory of previous prepared recipes for upgrade tests
+  upgrade-from:
+    description: JSON mapping of package names to previous AUR commit SHAs or HEAD
     default: ''
   assets:
     description: Directory of local release archives for attachments mode
@@ -71,7 +71,7 @@ runs:
         VALIDATE: ${{ inputs.validate }}
         ARCHITECTURES: ${{ inputs.architectures }}
         SMOKE: ${{ inputs.smoke-tests }}
-        BASELINE: ${{ inputs.baseline }}
+        BASELINE: ${{ inputs.upgrade-from }}
         RECIPE: ${{ inputs.recipe }}
         CONFIG: ${{ inputs.config }}
         CONFIG_FILE: ${{ inputs.config-file }}

@@ -105,6 +105,28 @@ def smoke_tests(smoke):
     return smoke
 
 
+def upgrades(spec, meta):
+    refs = json.loads(spec)
+    if not isinstance(refs, dict) or set(refs) - meta.keys():
+        raise ValueError("Expected a mapping of prepared package names to AUR commits")
+    for ref in refs.values():
+        if not isinstance(ref, str) or not re.fullmatch(r"HEAD|[0-9a-f]{40}", ref):
+            raise ValueError("Expected HEAD or a full AUR commit SHA")
+    return refs
+
+
+def aur_recipe(folder, name, ref):
+    # Fetch only the specified package, without inheriting hooks or credentials.
+    path = folder / name
+    call("git", "init", "-q", path)
+    call("git", "-C", path, "fetch", "--depth=1",
+         f"https://aur.archlinux.org/{name}.git", ref)
+    call("git", "-C", path, "checkout", "--detach", "FETCH_HEAD")
+    import shutil
+    shutil.rmtree(path / ".git")
+    return path
+
+
 def call(*args):
     subprocess.run(args, check=True)
 
@@ -128,6 +150,7 @@ def run(root, level, arch, smoke, baseline, engine="docker", images=None):
     if not graph:
         raise ValueError("Empty selection")
     smoke_tests(smoke)
+    refs = upgrades(baseline or "{}", meta)
     if set(smoke) - meta.keys():
         raise ValueError("Unknown smoke test package")
     prefix = "localhost/archqa-" + secrets.token_hex(6)
@@ -173,11 +196,10 @@ def run(root, level, arch, smoke, baseline, engine="docker", images=None):
                 try:
                     print(f"Installing {n}", flush=True)
                     container("install", n, candidate, *tests)
-                    if baseline:
-                        previous = baseline / n
-                        if not previous.is_dir():
-                            raise ValueError(f"Missing baseline for {n}")
-                        build(n, previous, (n, "previous"))
+                    if n in refs:
+                        with tempfile.TemporaryDirectory() as tmp:
+                            previous = aur_recipe(Path(tmp), n, refs[n])
+                            build(n, previous, (n, "previous"))
                         container("install", n, candidate + [(volumes[n, "previous"], "previous:ro")], *tests)
                     for other in sorted(built & set(map(base, values(meta[n], arch, ("conflicts",))))):
                         if n not in set(map(base, values(meta[other], arch, ("conflicts",)))):
@@ -205,10 +227,14 @@ if __name__ == "__main__":
         from generate import configuration
         config = configuration(Path("contrib/aur"))
         tests = smoke_tests(config.get("smoke-tests", {}))
+        if os.environ.get("BASELINE"):
+            if level != "full":
+                raise ValueError("Upgrade tests require full validation")
+            upgrades(os.environ["BASELINE"], metadata(root))
         with open(os.environ["GITHUB_OUTPUT"], "a") as out:
             print("matrix=" + json.dumps(matrix(metadata(root), os.environ["ARCHITECTURES"])), file=out)
             print("smoke=" + json.dumps(tests), file=out)
     else:
         baseline = os.environ.get("BASELINE")
         run(root, level, os.environ["ARCHITECTURES"], json.loads(os.environ["SMOKE"]),
-            Path(baseline) if baseline else None)
+            baseline)
