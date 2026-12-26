@@ -10,6 +10,9 @@ inputs:
   tag:
     description: Stable vX.Y.Z tag for release packages
     default: ''
+  check-pkgver:
+    description: VCS version probe (off, sources or prepare)
+    default: 'off'
   directory:
     description: Prepared package directory
     default: aur-ready
@@ -29,6 +32,7 @@ runs:
       env:
         MODE: ${{ inputs.mode }}
         TAG: ${{ inputs.tag }}
+        CHECK_PKGVER: ${{ inputs.check-pkgver }}
         OUTPUT: ${{ inputs.directory }}
         PACKAGES: ${{ inputs.packages }}
         AUR_KEY: ${{ inputs.ssh-key }}
@@ -42,12 +46,12 @@ runs:
             if (( EUID == 0 )); then
               work=$(mktemp -d)
               cp -a . "$work/source"
-              cp "$GITHUB_ACTION_PATH"/{prepare.py,resolve.sh,common.py} "$work/"
+              cp "$GITHUB_ACTION_PATH"/{prepare.py,common.py} "$work/"
               chown -R nobody "$work"
-              runuser -u nobody -- bash -ec 'cd "$1/source"; HOME="$1" python ../prepare.py "$2" "$3" "$1/ready"' _ "$work" "$PACKAGES" "$TAG"
+              runuser -u nobody -- bash -ec 'cd "$1/source"; HOME="$1" python ../prepare.py "$2" "$3" "$1/ready" --check-pkgver "$4"' _ "$work" "$PACKAGES" "$TAG" "$CHECK_PKGVER"
               cp -r "$work/ready" "$OUTPUT"
             else
-              python "$GITHUB_ACTION_PATH/prepare.py" "$PACKAGES" "$TAG" "$OUTPUT"
+              python "$GITHUB_ACTION_PATH/prepare.py" "$PACKAGES" "$TAG" "$OUTPUT" --check-pkgver "$CHECK_PKGVER"
             fi
             ;;
           publish) python "$GITHUB_ACTION_PATH/publish.py" ;;

@@ -3,6 +3,8 @@ import argparse
 import hashlib
 import re
 import shutil
+import subprocess
+import tempfile
 from pathlib import Path
 
 from common import fields, names, run, validate
@@ -29,40 +31,51 @@ def recipe_for(root, package):
     return candidates[0]
 
 
-def git_recipe(text):
-    # Keep the recipe's project-specific source directory.
-    match = re.search(r"^pkgver\(\) \{\n( +cd [^\n]+)\n.*?^\}", text, re.M | re.S)
-    if not match:
-        raise ValueError("Expected pkgver() starting with cd")
-    resolver = Path(__file__).with_name("resolve.sh").read_text()
-    body = resolver + 'pkgver() {\n' + match[1] + ''' || return 1
-    local version version_tag version_core arch_version next_version last_version last_tag
-    local matched_tag is_tagged is_release is_prerelease commits
-    resolve_version 'v*' glob '*-*' '' v || return 1
-    printf '%s\\n' "$arch_version"
-}'''
-    return text[:match.start()] + body + text[match.end():]
+def prepare_git(template, dest, check):
+    # The maintainer owns both the version function and the source trust pins.
+    shutil.copyfile(template, dest / "PKGBUILD")
+    run("bash", "-n", "PKGBUILD", cwd=dest)
+    for item in re.findall(r"^install=([a-z0-9_.+-]+[.]install)$", template.read_text(), re.M):
+        shutil.copyfile(template.parent / item, dest / item)
+    info = run("makepkg", "--printsrcinfo", cwd=dest)
+    meta = fields(info)
+    if "LICENSE" in meta.get("source", []):
+        asset = template.parent / "LICENSE"
+        shutil.copyfile(asset if asset.is_file() else Path("LICENSE"), dest / "LICENSE")
+    (dest / ".SRCINFO").write_text(info + "\n")
+    validate(dest, dest.name)
+    if subprocess.run(["bash", "-c", "source ./PKGBUILD && declare -F pkgver >/dev/null"], cwd=dest).returncode:
+        print(f"::warning::{dest.name} has no usable pkgver() function")
+        if check != "off":
+            raise ValueError(f"Missing pkgver() for {dest.name}")
+    if check == "off":
+        return
+    # makepkg updates the seed and pkgrel in place. Never publish that scratch copy.
+    with tempfile.TemporaryDirectory() as tmp:
+        probe = shutil.copytree(dest, Path(tmp) / "probe")
+        args = ["makepkg", "--nobuild", "--nodeps", "--noconfirm"]
+        if check == "sources":
+            args.append("--noprepare")
+        subprocess.run(args, cwd=probe, check=True)
+        checked = fields(run("makepkg", "--printsrcinfo", cwd=probe))
+        print(f"{dest.name} pkgver() => {checked['pkgver'][0]}", flush=True)
 
 
-def render(package, root, out, tag, cache):
+def render(package, root, out, tag, cache, check="off"):
     template = recipe_for(root, package)
     text = template.read_text()
     dest = out / package
     dest.mkdir(parents=True)
-    vcs = package.endswith("-git")
+    if package.endswith("-git"):
+        prepare_git(template, dest, check)
+        return
     version = tag.removeprefix("v")
-    if vcs:
-        if "resolve_version() {" not in text:
-            text = git_recipe(text)
-        version = run("bash", "-ec", 'source "$1"; resolve_version "v*" glob "*-*" "" v; echo "$arch_version"',
-                      "_", Path(__file__).with_name("resolve.sh").resolve())
-    else:
-        if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
-            raise ValueError("Expected a stable tag")
-        commit = run("git", "rev-parse", f"refs/tags/{tag}^{{commit}}")
-        text = text.replace("{{COMMIT}}", commit[:7])
-        if re.search(r"^pkgver=[0-9]", text, re.M) and f"pkgver={version}\n" not in text:
-            text = re.sub(r"^pkgrel=.*$", "pkgrel=1", text, flags=re.M)
+    if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
+        raise ValueError("Expected a stable tag")
+    commit = run("git", "rev-parse", f"refs/tags/{tag}^{{commit}}")
+    text = text.replace("{{COMMIT}}", commit[:7])
+    if re.search(r"^pkgver=[0-9]", text, re.M) and f"pkgver={version}\n" not in text:
+        text = re.sub(r"^pkgrel=.*$", "pkgrel=1", text, flags=re.M)
     text = re.sub(r"^pkgver=.*$", f"pkgver={version}", text, flags=re.M)
     text = text.replace("{{VERSION}}", version).replace("@VERSION@", version)
     text = text.replace("{{AUR_MAINTAINER}}", "Project maintainers")
@@ -83,8 +96,6 @@ def render(package, root, out, tag, cache):
             if url == "LICENSE":
                 shutil.copyfile("LICENSE", dest / url)
                 sums.append(hashlib.sha256((dest / url).read_bytes()).hexdigest())
-            elif vcs and url.startswith("git+https://"):
-                sums.append("SKIP")
             else:
                 sums.append(checksum(url, cache))
         name = key.replace("source", "sha256sums", 1)
@@ -106,8 +117,9 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--cache", type=Path)
     parser.add_argument("--root", type=Path, default=Path("contrib/aur"))
+    parser.add_argument("--check-pkgver", choices=("off", "sources", "prepare"), default="off")
     args = parser.parse_args()
     cache = args.cache or args.output.parent / "aur-downloads"
     cache.mkdir(exist_ok=True, parents=True)
     for name in names(args.packages):
-        render(name, args.root, args.output, args.tag, cache)
+        render(name, args.root, args.output, args.tag, cache, args.check_pkgver)
