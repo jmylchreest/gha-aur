@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from generate import configuration, generate
+from generate import configuration, generate, settings
 
 
 class BinaryRecipes(unittest.TestCase):
@@ -38,7 +38,48 @@ class BinaryRecipes(unittest.TestCase):
         info = subprocess.check_output(["makepkg", "--printsrcinfo"], cwd=self.root, text=True)
         self.assertIn("pkgdesc = User's demo $(false)", info)
         self.assertIn("/v1.2.3/demo_1.2.3_linux_amd64.tar.gz", info)
-        self.assertIn("provides = demo", info)
+        self.assertIn("provides = demo=1.2.3", info)
+        self.assertIn("conflicts = demo\n", info)
+        self.assertNotIn("conflicts = demo-git", info)
+
+    def test_siblings_and_overrides(self):
+        config = {"packages": {"demo-bin": {}, "demo-git": {}, "demo-extra-git": {}}}
+        recipe = self.recipe(**settings(config, "demo-bin"))
+        self.assertIn("conflicts=(demo demo-git)", recipe)
+        self.assertIn('provides=("demo=$pkgver")', recipe)
+        config["defaults"] = {"provides": ["{name}"], "conflicts": ["other"]}
+        config["packages"]["demo-bin"]["conflicts"] = []
+        recipe = self.recipe(**settings(config, "demo-bin"))
+        self.assertIn("provides=(demo)", recipe)
+        self.assertNotIn("conflicts=", recipe)
+        recipe = self.recipe(provides=["alias={version}", "$(false)"])
+        result = subprocess.check_output(["bash", "-ec", recipe.replace("pkgver=1.2.3", "pkgver=2.0.0") +
+            '\necho "${provides[*]}"'], text=True)
+        self.assertEqual(result.strip(), "alias=2.0.0 $(false)")
+
+    def test_archive_layouts(self):
+        def write(path, *roots):
+            with tarfile.open(path, "w:gz") as out:
+                for root in roots:
+                    for file in ("demo", "LICENSE", "README.md"):
+                        out.addfile(tarfile.TarInfo(root + file))
+        write(self.archive, "demo-1.2.3/")
+        inferred = self.recipe(archive="demo-{version}.tar.xz")
+        self.assertIn("$srcdir/demo-1.2.3/demo", inferred)
+        write(self.archive, "", "demo-1.2.3/")
+        with self.assertRaisesRegex(ValueError, "root"):
+            self.recipe(archive="demo-1.2.3.tar.gz")
+        self.assertIn("$srcdir/demo-1.2.3/demo", self.recipe(archive="demo-1.2.3.tar.gz", root="demo-1.2.3"))
+        self.assertIn('$srcdir/demo"', self.recipe(archive="demo-1.2.3.tar.gz", root=""))
+        def download(link):
+            write(self.archive, Path(link).name.removesuffix(".tar.gz") + "/")
+            return self.archive
+        recipe = generate("demo-bin", "1.2.3", "owner/demo", dict(description="Demo",
+                          license="MIT", architectures=["x86_64", "aarch64"]), download)
+        for arch, cpu in [("aarch64", "arm64"), ("x86_64", "amd64")]:
+            result = subprocess.check_output(["bash", "-ec", recipe +
+                '\ninstall() { echo "$2"; }; srcdir=src; CARCH=' + arch + '; package'], text=True)
+            self.assertIn(f"src/demo_1.2.3_linux_{cpu}/demo", result)
 
     def test_service(self):
         recipe = self.recipe(architectures=["aarch64", "x86_64"], sbom=True,

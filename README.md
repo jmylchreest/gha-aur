@@ -64,7 +64,7 @@ prepares example-bin in the owner/example repository.
 ```
 
 This expects example_1.2.3_linux_amd64.tar.gz containing example, LICENSE
-and README.md. The default package provides and conflicts with example.
+and README.md. The default package provides example at its package version and conflicts with example.
 Review dependencies and the generated files before publishing. The standalone
 action calculates hashes. The reusable workflow also verifies GitHub release
 digests. Always give publish an explicit packages allowlist.
@@ -94,10 +94,13 @@ YAML requires python-yaml. Both formats use defaults and packages mappings.
 Per-package values replace defaults. The description and license action
 inputs take precedence across all generated packages.
 
-* archive defaults to `{name}_{version}_linux_{cpu}.tar.gz`. Use root for
-  a directory inside the tarball. The name excludes -bin. The arch token
-  is x86_64, aarch64 or any. The cpu token is amd64, arm64 or any.
-  Multiple architectures must share an internal layout.
+* `archive` defaults to `{name}_{version}_linux_{cpu}.tar.gz`. The name
+  excludes -bin. The arch token is x86_64, aarch64 or any. The cpu token
+  is amd64, arm64 or any. Each tarball is checked for the specified files
+  at its top level and inside a directory named after the archive without
+  its extension. Exactly one layout must match. Set `root: ""` to force
+  a flat layout or specify a directory such as `root: "dist-{arch}"`.
+  Architectures can have different roots with the same relative files.
 * binaries lists archive paths installed under usr/bin. Use an empty list
   for data packages. files maps archive paths to destinations under usr/
   or etc/. services lists system units. sysusers holds literal sysusers.d text.
@@ -126,6 +129,40 @@ Packages with local files also get a .aur.tar.xz bundle. Existing matching
 assets are skipped and different or unverifiable assets stop publication.
 The reusable workflow enables this by default for stable publication.
 
+## Package relationships
+
+Both generators strip the final -bin or -git to get the base name. Each
+variant provides the base at `$pkgver` and conflicts with the base. If both
+variants are listed under `config.packages`, they also conflict with each
+other, even when a job selects just one. Handwritten packages are outside
+that lookup. Declare their conflicts explicitly where needed.
+
+| Configured package | Default provides | Default conflicts |
+| --- | --- | --- |
+| example-bin | example=$pkgver | example, example-git |
+| example-git | example=$pkgver | example, example-bin |
+
+Set `provides` or `conflicts` on a package or in defaults to replace that
+list. An empty list omits the field. Use `{name}` for the base and
+`{version}` for the version resolved by makepkg. For example, to preserve
+unversioned provides when moving an existing binary recipe to this version,
+use the following inline config.
+
+```yaml
+config: |
+  defaults:
+    license: MIT
+    provides: ['{name}']
+  packages:
+    example-bin:
+      description: Command line client for Example
+      conflicts: [example, example-git]
+```
+
+Earlier binary recipes provided the unversioned base by default. Earlier
+Cargo Git recipes always conflicted with the binary variant. Review both
+fields in the preview's .SRCINFO when upgrading.
+
 ## Generate a Cargo Git package
 
 Use this preset for a Cargo workspace with a committed Cargo.lock, one CLI
@@ -149,7 +186,7 @@ architectures = ["x86_64", "aarch64"]
 ```
 
 The Git branch defaults to main and binary defaults to the package name
-without -git. Override branch, binary, depends, optdepends, conflicts or
+without -git. Override branch, binary, depends, optdepends, provides, conflicts or
 pkgrel as needed. For custom versioning, multiple executables or additional
 installation steps, remove that package's table and supply its PKGBUILD.
 

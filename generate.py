@@ -57,6 +57,41 @@ def array(key, values):
     return key + "=(" + " ".join(map(quote, values)) + ")"
 
 
+def metadata_arrays(name, spec, keys):
+    defaults = {"provides": ["{name}={version}"], "conflicts": [name]}
+    for key in keys:
+        values = spec.get(key, defaults.get(key, []))
+        if not isinstance(values, list):
+            raise ValueError(f"Expected a list for {key}")
+        if not values:
+            continue
+        words = []
+        for value in values:
+            if not isinstance(value, str) or not value or "\n" in value:
+                raise ValueError(f"Invalid {key} entry")
+            # makepkg can update pkgver after checkout. Only expand our own token.
+            if value == "{name}={version}":
+                words.append(f'"{name}=$pkgver"')
+                continue
+            parts = value.replace("{name}", name).split("{version}")
+            words.append('"$pkgver"'.join(quote(part) if part else "" for part in parts))
+        yield key + "=(" + " ".join(words) + ")"
+
+
+def archive_prefix(asset, members, sources, root):
+    if root is not None:
+        candidates = [""] if root in ("", ".") else [safe(root) + "/"]
+    else:
+        stem = re.sub(r"\.(?:tar(?:\.(?:gz|xz|bz2|zst))?|tgz|txz|tbz2)$", "", Path(asset).name)
+        candidates = ["", safe(stem) + "/"]
+    if not sources:
+        return ""
+    matches = [prefix for prefix in candidates if all(prefix + src in members for src in sources)]
+    if len(matches) != 1:
+        raise ValueError(f"{asset} needs one matching root for {sources}. Set root explicitly.")
+    return matches[0]
+
+
 def generate(pkg, version, repo, spec, download):
     if not re.fullmatch(r"[a-z0-9][a-z0-9.+_-]*-bin", pkg) or not re.fullmatch(
             r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo):
@@ -82,17 +117,16 @@ def generate(pkg, version, repo, spec, download):
     lines = ["# Maintainer: Project maintainers", f"pkgname={pkg}", f"pkgver={version}",
              f"pkgrel={revision}", "pkgdesc=" + quote(desc), "url=" + url,
              array("arch", arches), array("license", [spec["license"]])]
-    for key in ARRAYS:
-        values = spec.get(key, [name] if key in ("provides", "conflicts") else [])
-        if values:
-            lines.append(array(key, [v.replace("{version}", version).replace("{name}", name)
-                                     for v in values] if isinstance(values, list) else values))
+    lines.extend(metadata_arrays(name, spec, ARRAYS))
 
+    prefixes = {}
     installs = {}
-    def install(src, dest, mode=644, arch_alias=False):
+    def install(src, dest, mode=644, arch_alias=False, archive_file=False):
         safe(src)
         if safe(dest) in installs or not dest.startswith(("usr/", "etc/")):
             raise ValueError(f"Invalid or duplicate destination {dest}")
+        if archive_file:
+            src = "${_root}" + src
         if arch_alias:
             src = src.replace(f"-{version}-{arches[0]}", f"-{version}-" + "${CARCH}")
         installs[dest] = f'  install -Dm{mode} "$srcdir/{src}" "$pkgdir/{dest}"'
@@ -144,10 +178,12 @@ def generate(pkg, version, repo, spec, download):
         else:
             asset = expand(spec.get("archive", "{name}_{version}_linux_{cpu}.tar.gz"))
             path = add(group, release + asset, f"{pkg}-{version}-{arch}-{asset}")
-            if len(arches) > 1 and any(k in v for v in [spec.get("root", ""), *bins, *files]
+            if len(arches) > 1 and any(k in v for v in [*bins, *files]
                                        for k in ("{arch}", "{cpu}")):
                 raise ValueError("Multi-architecture archives need a common internal layout")
-            prefix = expand(spec["root"]) + "/" if spec.get("root") else ""
+            root = spec.get("root")
+            if root not in (None, "", "."):
+                root = expand(root)
             with tarfile.open(path) as archive:
                 members = {}
                 for item in archive:
@@ -158,12 +194,11 @@ def generate(pkg, version, repo, spec, download):
                         members[key] = item
                 entries = [(b, "usr/bin/" + Path(b.replace("{name}", name)).name, 755) for b in bins]
                 entries += [(src, dst, 644) for src, dst in files.items()]
-                for src, dst, mode in entries:
-                    key = prefix + expand(src)
-                    if key not in members:
-                        raise ValueError(f"{asset} lacks {key}")
-                    if arch == arches[0]:
-                        install(key, dst.replace("{name}", name), mode)
+                sources = [expand(src) for src, _, _ in entries]
+                prefixes[arch] = archive_prefix(asset, members, sources, root)
+                if arch == arches[0]:
+                    for src, dst, mode in entries:
+                        install(expand(src), dst.replace("{name}", name), mode, archive_file=True)
             if spec.get("sbom"):
                 alias = f"{pkg}-{version}-{arch}.spdx.json"
                 add(group, release + asset.removesuffix(".tar.gz") + "_sbom.spdx.json", alias)
@@ -178,7 +213,15 @@ def generate(pkg, version, repo, spec, download):
     if not installs:
         raise ValueError("Empty package")
     lines.extend(["", "package() {"])
-    lines.extend(installs.values())
+    if len(set(prefixes.values())) > 1:
+        lines.extend(["  local _root", '  case "$CARCH" in'])
+        for arch, prefix in prefixes.items():
+            lines.append(f"    {arch}) _root={quote(prefix)} ;;")
+        lines.extend(["    *) return 1 ;;", "  esac"])
+        lines.extend(installs.values())
+    else:
+        prefix = next(iter(prefixes.values()), "")
+        lines.extend(cmd.replace("${_root}", prefix) for cmd in installs.values())
     if "sysusers" in spec:
         lines.extend(['  install -dm755 "$pkgdir/usr/lib/sysusers.d"',
                       "  printf '%s' " + quote(spec["sysusers"]) +
@@ -187,7 +230,13 @@ def generate(pkg, version, repo, spec, download):
 
 
 def settings(data, package):
-    return {**data.get("defaults", {}), **data["packages"][package]}
+    spec = {**data.get("defaults", {}), **data["packages"][package]}
+    # Resolve siblings from the whole configuration even when publishing only one.
+    base = package[:-4]
+    sibling = base + ("-git" if package.endswith("-bin") else "-bin")
+    if sibling in data["packages"]:
+        spec.setdefault("conflicts", [base, sibling])
+    return spec
 
 
 if __name__ == "__main__":

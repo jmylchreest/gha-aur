@@ -2,7 +2,7 @@
 import re
 from shlex import quote
 
-from generate import CPUS, array
+from generate import CPUS, array, metadata_arrays
 
 HELPER = "02e753e54d6c8b2fce4905083af46950d1a94aaf"
 DIGEST = "9b23d77c6f20a07af22c419854b981388ade609d7da4ed496c264e61b2d272ab"
@@ -10,7 +10,7 @@ DIGEST = "9b23d77c6f20a07af22c419854b981388ade609d7da4ed496c264e61b2d272ab"
 
 def cargo_git(pkg, repo, spec):
     allowed = {"build-system", "seed", "branch", "description", "architectures",
-               "license", "depends", "optdepends", "conflicts", "pkgrel", "binary"}
+               "license", "depends", "optdepends", "provides", "conflicts", "pkgrel", "binary"}
     if spec.keys() - allowed or spec.get("build-system") != "cargo":
         raise ValueError("Expected a cargo Git package with supported options")
     if not re.fullmatch(r"[a-z0-9][a-z0-9._+-]*-git", pkg) or not re.fullmatch(
@@ -35,11 +35,9 @@ def cargo_git(pkg, repo, spec):
     lines = ["# Maintainer: Project maintainers", f"pkgname={pkg}", f"pkgver={seed}",
              f"pkgrel={revision}", "pkgdesc=" + quote(spec["description"]), array("arch", arch),
              f"url=https://github.com/{repo}", array("license", [spec["license"]])]
-    for key in ("depends", "optdepends"):
-        if key in spec:
-            lines.append(array(key, spec[key]))
-    lines.extend([array("makedepends", ["cargo", "git"]), f'provides=("{name}=$pkgver")',
-                  array("conflicts", spec.get("conflicts", [name, name + "-bin"]))])
+    lines.extend(metadata_arrays(name, spec, ("depends", "optdepends")))
+    lines.append(array("makedepends", ["cargo", "git"]))
+    lines.extend(metadata_arrays(name, spec, ("provides", "conflicts")))
     return "\n".join(lines) + f'''
 _helper={HELPER}
 source=(

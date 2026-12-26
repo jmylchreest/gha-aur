@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 
 from cargo_git import cargo_git
+from generate import settings
 from prepare import render
 
 
@@ -33,7 +34,14 @@ package() {{ :; }}
     def test_cargo(self):
         spec = {"build-system": "cargo", "seed": "1.2.3", "description": "A workspace",
                 "license": "MIT", "architectures": ["x86_64", "aarch64"]}
-        recipe = cargo_git("demo-git", "owner/demo", spec)
+        data = {"packages": {"demo-git": spec, "demo-bin": {}, "demo-tools-bin": {}}}
+        recipe = cargo_git("demo-git", "owner/demo", settings(data, "demo-git"))
+        self.assertNotIn("demo-tools", recipe)
+        solo = cargo_git("demo-git", "owner/demo", spec)
+        self.assertIn("conflicts=(demo)", solo)
+        custom = cargo_git("demo-git", "owner/demo", dict(spec, provides=["alias"], conflicts=[]))
+        self.assertIn("provides=(alias)", custom)
+        self.assertNotIn("conflicts=", custom)
         self.assertIn("cargo fetch --locked", recipe)
         self.assertIn("cargo test --frozen --release --workspace", recipe)
         self.assertIn('arch_pkgver "$srcdir/demo"', recipe)
