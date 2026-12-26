@@ -2,7 +2,6 @@
 import argparse
 import os
 
-from generate import configuration, generate, settings
 import hashlib
 import re
 import shutil
@@ -10,6 +9,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from cargo_git import cargo_git
+from generate import configuration, generate, settings
 from common import fields, names, run, validate
 
 
@@ -144,8 +145,6 @@ if __name__ == "__main__":
     selected = args.packages or (repo.split("/")[-1] + "-bin" if strategy == "generate" else "")
     for name in names(selected):
         if strategy == "generate" or name in config.get("packages", {}):
-            if not re.fullmatch(r"v[0-9]+[.][0-9]+[.][0-9]+", args.tag):
-                raise ValueError("Expected a stable release tag")
             if strategy == "auto" and candidates_for(args.root, name):
                 raise ValueError(f"Ambiguous generated and existing recipes for {name}")
             if not config.get("packages"):
@@ -156,6 +155,15 @@ if __name__ == "__main__":
                     spec[key] = os.environ[key.upper()]
             dest = args.output / name
             dest.mkdir(parents=True)
+            if name.endswith("-git"):
+                with tempfile.TemporaryDirectory() as scratch:
+                    template = Path(scratch) / "PKGBUILD"
+                    template.write_text(cargo_git(name, repo, spec))
+                    prepare_git(template, dest, args.check_pkgver)
+                continue
+            if not re.fullmatch(r"v[0-9]+[.][0-9]+[.][0-9]+", args.tag):
+                raise ValueError("Expected a stable release tag")
+
             def download(link):
                 if link == "LICENSE":
                     return Path(shutil.copyfile("LICENSE", dest / link))

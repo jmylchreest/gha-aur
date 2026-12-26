@@ -76,7 +76,7 @@ runs:
             if (( EUID == 0 )); then
               work=$(mktemp -d)
               cp -a . "$work/source"
-              cp "$GITHUB_ACTION_PATH"/{prepare.py,common.py,generate.py} "$work/"
+              cp "$GITHUB_ACTION_PATH"/{prepare.py,common.py,generate.py,cargo_git.py} "$work/"
               chown -R nobody "$work"
               runuser -u nobody -- bash -ec 'cd "$1/source"; HOME="$1" python ../prepare.py "$2" "$3" "$1/ready" --check-pkgver "$4"' _ "$work" "$PACKAGES" "$TAG" "$CHECK_PKGVER"
               cp -r "$work/ready" "$OUTPUT"

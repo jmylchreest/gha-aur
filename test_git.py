@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from cargo_git import cargo_git
 from prepare import render
 
 
@@ -28,6 +29,25 @@ package() {{ :; }}
             self.assertEqual(recipe.read_bytes(), (dest / "PKGBUILD").read_bytes())
             self.assertIn("pkgver = r5", (dest / ".SRCINFO").read_text())
             self.assertFalse((dest / "src").exists())
+
+    def test_cargo(self):
+        spec = {"build-system": "cargo", "seed": "1.2.3", "description": "A workspace",
+                "license": "MIT", "architectures": ["x86_64", "aarch64"]}
+        recipe = cargo_git("demo-git", "owner/demo", spec)
+        self.assertIn("cargo fetch --locked", recipe)
+        self.assertIn("cargo test --frozen --release --workspace", recipe)
+        self.assertIn('arch_pkgver "$srcdir/demo"', recipe)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "PKGBUILD").write_text(recipe)
+            render("demo-git", root, root / "ready", "", root)
+            info = (root / "ready/demo-git/.SRCINFO").read_text()
+            self.assertIn("provides = demo=1.2.3", info)
+            self.assertIn("conflicts = demo-bin", info)
+        for key, value in [("branch", "$(id)"), ("binary", "../bin"), ("seed", "v1-1"),
+                           ("architectures", ["any"]), ("build-system", "unknown")]:
+            with self.assertRaises(ValueError):
+                cargo_git("demo-git", "owner/demo", {**spec, key: value})
 
     def test_custom(self):
         self.probe('pkgver(){ printf r12; }')

@@ -16,7 +16,7 @@ The default prepare mode reads contrib/aur/**/PKGBUILD* with literal pkgname,
 pkgver and SHA256 arrays. It supports a single package per base, GitHub HTTPS
 sources, architecture-specific sources, local LICENSE and simple .install files.
 Keep build and package functions in the project. Supply the tag of a stable
-release with published assets. For Git recipes the action preserves the complete
+release with published assets. For handwritten Git recipes the action preserves the complete
 PKGBUILD byte for byte, including the seed, pkgver function and checksums.
 Provide a usable recipe with literal values. No specific helper, cd line or
 version format is required. An optional [pinned Bash helper](https://github.com/jmylchreest/gha#git-version-helper)
@@ -116,7 +116,7 @@ inputs take precedence across all generated packages.
 
 For GitHub release attachments before publication use `mode: attachments`
 with tag, assets (local directory) and directory (output). This renders
-all configured generated packages with Python 3.11+ using local assets only.
+all configured generated binary packages with Python 3.11+ using local assets only.
 Use prepare after release to generate .SRCINFO and verify downloads on Arch.
 
 Use `mode: release` in a separate Ubuntu job with gh, GH_TOKEN and contents
@@ -125,3 +125,30 @@ application. Supply packages and tag. Each package gets a .PKGBUILD asset.
 Packages with local files also get a .aur.tar.xz bundle. Existing matching
 assets are skipped and different or unverifiable assets stop publication.
 The reusable workflow enables this by default for stable publication.
+
+## Generate a Cargo Git package
+
+Use this preset for a Cargo workspace with a committed Cargo.lock, one CLI
+binary, LICENSE and README.md at the root. No tag is required for Git-only
+preparation. The seed is initial metadata. A SHA-pinned, checksummed
+[version helper](https://github.com/jmylchreest/gha/blob/02e753e54d6c8b2fce4905083af46950d1a94aaf/git-version.sh)
+calculates pkgver from the checkout. The preset fetches locked dependencies,
+builds the release binary offline and runs the frozen workspace tests.
+
+```toml
+[defaults]
+description = "Command line client for Example"
+license = "MIT"
+
+[packages.example-bin]
+
+[packages.example-git]
+build-system = "cargo"
+seed = "1.2.3"
+architectures = ["x86_64", "aarch64"]
+```
+
+The Git branch defaults to main and binary defaults to the package name
+without -git. Override branch, binary, depends, optdepends, conflicts or
+pkgrel as needed. For custom versioning, multiple executables or additional
+installation steps, remove that package's table and supply its PKGBUILD.

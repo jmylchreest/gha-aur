@@ -196,6 +196,8 @@ if __name__ == "__main__":
         return args.assets / Path(link).name
 
     for package in config["packages"]:
+        if package.endswith("-git"):
+            continue
         recipe = generate(package, args.version, os.environ["GITHUB_REPOSITORY"],
                           settings(config, package), attachment)
         directory = args.out / package
