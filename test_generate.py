@@ -1,11 +1,13 @@
 import io
+import os
+from unittest.mock import patch
 import subprocess
 import tarfile
 import tempfile
 import unittest
 from pathlib import Path
 
-from generate import generate
+from generate import configuration, generate
 
 
 class BinaryRecipes(unittest.TestCase):
@@ -24,6 +26,12 @@ class BinaryRecipes(unittest.TestCase):
         spec = dict(description="User's demo $(false)", license="MIT")
         spec.update(options)
         return generate("demo-bin", "1.2.3", "owner/demo", spec, lambda _: self.archive)
+
+    def test_workflow_config(self):
+        file = self.root / "aur.yml"
+        file.write_text("jobs:\n  preview:\n    with:\n      config: |\n        packages: {demo-bin: {license: MIT}}\n")
+        with patch.dict(os.environ, CONFIG_FILE=str(file) + "#jobs.preview.with.config", CONFIG=""):
+            self.assertEqual(configuration(self.root)["packages"]["demo-bin"]["license"], "MIT")
 
     def test_minimal(self):
         (self.root / "PKGBUILD").write_text(self.recipe())

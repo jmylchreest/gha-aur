@@ -20,10 +20,19 @@ def configuration(root):
     file = os.getenv("CONFIG_FILE", "")
     if inline and file:
         raise ValueError("Choose config or config-file")
+    file, _, selector = file.partition("#")
     path = Path(file) if file else root / "packages.toml"
     if inline or (file and path.suffix in (".yaml", ".yml")):
         import yaml
         data = yaml.safe_load(inline or path.read_text())
+        if selector:
+            for key in selector.split("."):
+                data = data[key]
+            if not isinstance(data, str) or "${{" in data:
+                raise ValueError("Expected a literal workflow config block")
+            data = yaml.safe_load(data)
+    elif selector:
+        raise ValueError("Selectors require YAML")
     elif file or path.is_file():
         data = tomllib.loads(path.read_text())
     else:

@@ -152,3 +152,28 @@ The Git branch defaults to main and binary defaults to the package name
 without -git. Override branch, binary, depends, optdepends, conflicts or
 pkgrel as needed. For custom versioning, multiple executables or additional
 installation steps, remove that package's table and supply its PKGBUILD.
+
+## Inline configuration
+
+Pass the YAML block directly in the action or reusable workflow.
+
+```yaml
+with:
+  packages: example-bin example-git
+  tag: v1.2.3
+  config: |
+    defaults:
+      license: MIT
+      description: Command line client for Example
+    packages:
+      example-bin: {}
+      example-git:
+        build-system: cargo
+        seed: "1.2.3"
+```
+
+Use a YAML anchor to reuse this string in another job of the same workflow.
+For a local command or a separate attachments job that needs the same block,
+use `config-file: .github/workflows/aur.yml#jobs.preview.with.config`.
+This reads a literal block without evaluating GitHub expressions. Install
+PyYAML in the Python 3.11+ environment for inline or file-based YAML.
