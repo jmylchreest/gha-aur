@@ -172,8 +172,22 @@ with:
         seed: "1.2.3"
 ```
 
-Use a YAML anchor to reuse this string in another job of the same workflow.
-For a local command or a separate attachments job that needs the same block,
-use `config-file: .github/workflows/aur.yml#jobs.preview.with.config`.
-This reads a literal block without evaluating GitHub expressions. Install
-PyYAML in the Python 3.11+ environment for inline or file-based YAML.
+For a preview and a stable job in the same workflow, put `&recipes` before
+the block marker in the stable job (`config: &recipes |`) and reuse it
+with `config: *recipes` in the preview. Share the package list in the same
+way. See the [complete workflow example](https://github.com/jmylchreest/gha#one-configuration-for-publishing-and-preview).
+
+The reusable workflow can omit `tag` for previews. It resolves the latest
+stable GitHub release for binary and source packages, then checks the asset
+digests. The standalone action still needs an explicit tag for release
+packages. Git-only previews require no release.
+
+For ordinary stable releases the workflow prepares recipes after the
+assets are available and attaches the verified files automatically. No
+separate attachments step or config-file selector is needed.
+
+If a local tool or pre-release build needs to read the same configuration,
+`config-file: .github/workflows/aur.yml#jobs.stable.with.config` selects
+the literal block from that job. Adjust the path to match your workflow.
+The action reads YAML without evaluating GitHub expressions. Install
+PyYAML for standalone YAML inputs. The reusable workflow includes it.
