@@ -1,0 +1,26 @@
+name: Package tests
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - run: pacman -Syu --noconfirm git python
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: python test.py
+      - name: Prepare an empty metapackage
+        run: |
+          mkdir -p contrib/aur/demo
+          printf '%s\n' pkgname=demo pkgver=1.0.0 pkgrel=1 "arch=(any)" 'package() { :; }' > contrib/aur/demo/PKGBUILD
+          git config --global --add safe.directory "$PWD"
+          git tag -f v1.0.0 HEAD
+      - uses: ./
+        with:
+          packages: demo
+          tag: v1.0.0
+      - run: grep -Fx 'pkgbase = demo' aur-ready/demo/.SRCINFO

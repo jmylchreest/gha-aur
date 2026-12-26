@@ -1,0 +1,55 @@
+name: Arch package preparation and AUR publication
+description: Prepare PKGBUILD and .SRCINFO files or publish verified package trees in a separate job.
+inputs:
+  mode:
+    description: prepare or publish
+    default: prepare
+  packages:
+    description: Space-separated allowlist of package bases
+    required: true
+  tag:
+    description: Stable vX.Y.Z tag for release packages
+    default: ''
+  directory:
+    description: Prepared package directory
+    default: aur-ready
+  ssh-key:
+    description: AUR publishing key, only in publish mode
+    default: ''
+  author:
+    description: Git author
+    default: ''
+  email:
+    description: Git email
+    default: ''
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        MODE: ${{ inputs.mode }}
+        TAG: ${{ inputs.tag }}
+        OUTPUT: ${{ inputs.directory }}
+        PACKAGES: ${{ inputs.packages }}
+        AUR_KEY: ${{ inputs.ssh-key }}
+        AUTHOR: ${{ inputs.author }}
+        EMAIL: ${{ inputs.email }}
+      run: |
+        set -euo pipefail
+        case "$MODE" in
+          prepare)
+            test -z "$AUR_KEY"
+            if (( EUID == 0 )); then
+              work=$(mktemp -d)
+              cp -a . "$work/source"
+              cp "$GITHUB_ACTION_PATH"/{prepare.py,resolve.sh,common.py} "$work/"
+              chown -R nobody "$work"
+              runuser -u nobody -- bash -ec 'cd "$1/source"; HOME="$1" python ../prepare.py "$2" "$3" "$1/ready"' _ "$work" "$PACKAGES" "$TAG"
+              cp -r "$work/ready" "$OUTPUT"
+            else
+              python "$GITHUB_ACTION_PATH/prepare.py" "$PACKAGES" "$TAG" "$OUTPUT"
+            fi
+            ;;
+          publish) python "$GITHUB_ACTION_PATH/publish.py" ;;
+          *) exit 2 ;;
+        esac
