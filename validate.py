@@ -38,7 +38,7 @@ def dependencies(meta, arch):
 
 
 def base(dep):
-    return re.split("[<>=]", dep, 1)[0]
+    return re.split("[<>=]", dep, maxsplit=1)[0]
 
 
 def plan(all_meta, arch):
@@ -94,13 +94,23 @@ def matrix(meta, selection):
     return {"include": jobs}
 
 
+def variants(meta, built, name, arch):
+    # A bundled Git package can also conflict with optional plugins. Those
+    # plugins require their own base package, so they are not swap targets.
+    family = re.sub(r"-(bin|git)$", "", name)
+    options = {family, family + "-bin", family + "-git"} - {name}
+    conflicts = set(map(base, values(meta[name], arch, ("conflicts",))))
+    return sorted(other for other in built & options & conflicts
+                  if name in set(map(base, values(meta[other], arch, ("conflicts",)))))
+
+
 def smoke_tests(smoke):
     if not isinstance(smoke, dict):
         raise ValueError("Expected smoke-tests mapping")
     for n, argv in smoke.items():
         if names(n) != [n] or not isinstance(argv, list) or not argv or not all(isinstance(s, str) for s in argv):
             raise ValueError(f"Expected argument list for {n}")
-        if not re.fullmatch(r"/usr/bin/[A-Za-z0-9_+.-]+", argv[0]):
+        if not re.fullmatch(r"/usr/bin/[A-Za-z0-9_][A-Za-z0-9_+.-]*", argv[0]):
             raise ValueError("Smoke tests require an absolute /usr/bin executable")
     return smoke
 
@@ -201,13 +211,24 @@ def run(root, level, arch, smoke, baseline, engine="docker", images=None):
                             previous = aur_recipe(Path(tmp), n, refs[n])
                             build(n, previous, (n, "previous"))
                         container("install", n, candidate + [(volumes[n, "previous"], "previous:ro")], *tests)
-                    for other in sorted(built & set(map(base, values(meta[n], arch, ("conflicts",))))):
-                        if n not in set(map(base, values(meta[other], arch, ("conflicts",)))):
-                            continue
+                    for other in variants(meta, built, n, arch):
                         print(f"Switching {other} to {n}", flush=True)
                         container("install", n, candidate + [(volumes[other], "other:ro")], other, *tests)
                 except subprocess.CalledProcessError:
                     errors.append(n + " installation")
+        summary = os.getenv("GITHUB_STEP_SUMMARY")
+        if summary:
+            with open(summary, "a") as out:
+                print(f"### Arch {level} validation on {arch}\n", file=out)
+                print("| Package | Result | Smoke | AUR baseline | Switches |", file=out)
+                print("|---|---|---|---|---|", file=out)
+                for name in graph:
+                    problem = next((e for e in errors if e.startswith(name + " ")), None)
+                    status = "Failed " + problem.split(" ", 1)[1] if problem else "Passed"
+                    count = len(variants(meta, built, name, arch)) if level == "full" else 0
+                    print(f"| {name} | {status} | {'Configured' if level == 'full' and name in smoke else '-'} "
+                          f"| {refs.get(name, '-')} | {count if not problem else '-'} |", file=out)
+                print("\nSee the job log for advisory namcap diagnostics.", file=out)
         if errors:
             raise RuntimeError("Validation failed: " + ", ".join(errors))
     finally:

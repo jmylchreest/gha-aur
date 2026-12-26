@@ -31,9 +31,12 @@ if [[ $mode == build ]]; then
     done
     test -s "${artifact:?No matching archive}"
     pacman -Qp "$artifact"
+    arch=$(bsdtar -xOf "$artifact" .PKGINFO | sed -n 's/^arch = //p')
+    [[ $arch == any || $arch == "$(uname -m)" ]] || { echo "Unexpected package arch $arch"; exit 1; }
     # Keep lint dependencies out of the build environment until makepkg finishes.
     pacman -S --needed --noconfirm namcap
-    runuser -u builder -- namcap PKGBUILD "$artifact"
+    runuser -u builder -- namcap PKGBUILD "$artifact" | tee /lint
+    echo "namcap $name: $(grep -c ' E: ' /lint || :) errors, $(grep -c ' W: ' /lint || :) warnings (advisory)"
     exit
 fi
 [[ $mode == install ]]
@@ -63,13 +66,21 @@ if [[ $mode != switched ]]; then install_local "$pkg"; fi
 pacman -Qk "$name"
 pacman -Qql "$name" > /files
 while read -r file; do
-    [[ -f $file && -x $file && ! -L $file ]] || continue
+    [[ -f $file && ! -L $file && ( -x $file || $file == *.so || $file == *.so.* ) ]] || continue
     if [[ $(head -c4 "$file" | od -An -tx1 | tr -d ' ') == 7f454c46 ]]; then
+        machine=$(od -An -j18 -N2 -tu2 "$file" | tr -d ' ')
+        case "$(uname -m):$machine" in
+            x86_64:62|aarch64:183) ;;
+            *) echo "Unexpected ELF architecture in $file ($machine)"; exit 1 ;;
+        esac
         libs=$(runuser -u builder -- ldd "$file" 2>&1 || :)
         if [[ $libs == *'not found'* ]]; then echo "$file: $libs"; exit 1; fi
     fi
 done < /files
-if (( $# )); then runuser -u builder -- timeout 30 "$@"; fi
+if (( $# )); then
+    grep -Fxq -- "$1" /files || { echo "Smoke executable does not belong to $name"; exit 1; }
+    runuser -u builder -- timeout 30 "$@"
+fi
 pacman -R --noconfirm "$name"
 while read -r file; do
     [[ $file == */ || ( ! -e $file && ! -L $file ) ]] || { echo "Leftover $file"; exit 1; }
