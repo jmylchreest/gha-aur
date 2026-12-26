@@ -1,11 +1,13 @@
 # Arch package preparation and AUR publication
 
-One composite action with two modes. Run on Arch Linux with base-devel,
+Use `@v1` to follow compatible updates or `@v1.0.0` for the first release. For reproducible publishing, pin the reviewed commit SHA.
+
+The composite action supports prepare, attachments, publish and release modes. Run on Arch Linux with base-devel,
 Python 3.11+, Git, curl and OpenSSH. See [the reusable workflow](https://github.com/jmylchreest/gha)
 for job isolation and artifact transfer.
 
 ```yaml
-- uses: jmylchreest/gha-aur@main
+- uses: jmylchreest/gha-aur@v1
   with:
     packages: example example-bin
     tag: v1.2.3
@@ -34,7 +36,7 @@ Transfer only aur-ready (include hidden .SRCINFO files) to a fresh trusted job
 without the source checkout. Never give preparation steps the SSH key.
 
 ```yaml
-- uses: jmylchreest/gha-aur@main
+- uses: jmylchreest/gha-aur@v1
   with:
     mode: publish
     packages: example example-bin
@@ -55,7 +57,7 @@ For a conventional x86_64 release, no PKGBUILD is required. The following
 prepares example-bin in the owner/example repository.
 
 ```yaml
-- uses: jmylchreest/gha-aur@main
+- uses: jmylchreest/gha-aur@v1
   with:
     recipe: generate
     tag: v1.2.3
