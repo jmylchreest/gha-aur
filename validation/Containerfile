@@ -2,6 +2,7 @@ ARG BASE=docker.io/library/archlinux:base
 FROM ${BASE} AS runtime
 RUN set -eu; if [ "$(uname -m)" = aarch64 ]; then \
       echo 'Server = https://fl.us.mirror.archlinuxarm.org/$arch/$repo' > /etc/pacman.d/mirrorlist; \
+      sed -i '/^\[options\]/a DisableSandboxFilesystem' /etc/pacman.conf; \
       pacman-key --init; pacman-key --populate archlinuxarm; \
     fi; \
     sed -i 's/^#*ParallelDownloads.*/ParallelDownloads = 8/' /etc/pacman.conf; \

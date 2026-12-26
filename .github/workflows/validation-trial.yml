@@ -13,7 +13,7 @@ jobs:
       matrix:
         include:
           - {repo: recursh, run: '51965475121', tag: v0.0.6, arch: aarch64, os: ubuntu-24.04-arm}
-          - {repo: keylightd, run: '51964803413', tag: v0.2.2, arch: x86_64, os: ubuntu-24.04}
+          - {repo: clipferry, run: '51964774451', tag: v0.0.3, arch: x86_64, os: ubuntu-24.04}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 100
     steps:
