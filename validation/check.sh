@@ -49,7 +49,8 @@ elif [[ -f /other/package.pkg.tar.zst ]]; then
     install_local /other/package.pkg.tar.zst
     # pacman asks whether to remove the conflicting variant.
     pacman -U --ask 4 --noconfirm "$pkg"
-    if pacman -Q "$1"; then echo "Conflicting variant still installed"; exit 1; fi
+    pacman -Qq > /installed
+    if grep -Fxq -- "$1" /installed; then echo "Conflicting variant still installed"; exit 1; fi
     shift
     mode=switched
 fi
