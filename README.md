@@ -172,7 +172,10 @@ binary, LICENSE and README.md at the root. No tag is required for Git-only
 preparation. The seed is initial metadata. A SHA-pinned, checksummed
 [version helper](https://github.com/jmylchreest/gha/blob/02e753e54d6c8b2fce4905083af46950d1a94aaf/git-version.sh)
 calculates pkgver from the checkout. The preset fetches locked dependencies,
-builds the release binary offline and runs the frozen workspace tests.
+builds the release binary offline and runs the frozen workspace tests. When
+makepkg enables LTO, the recipe appends `-ffat-lto-objects` to `CFLAGS`, so C
+dependencies such as ring keep machine code in their objects and link with any
+linker.
 
 ```toml
 [defaults]
