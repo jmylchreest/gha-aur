@@ -47,7 +47,7 @@ package() {{ :; }}
         self.assertIn("cargo fetch --locked", recipe)
         self.assertIn("cargo test --frozen --release --workspace", recipe)
         self.assertIn('arch_pkgver "$srcdir/demo"', recipe)
-        self.assertIn('case "${CFLAGS-}" in', recipe)
+        self.assertIn("_lto_objects", recipe)
         self.assertIn('*-flto*) export CFLAGS="$CFLAGS -ffat-lto-objects" ;;', recipe)
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -65,12 +65,16 @@ package() {{ :; }}
         spec = {"build-system": "cargo", "seed": "1.2.3", "description": "A workspace",
                 "license": "MIT"}
         recipe = cargo_git("demo-git", "owner/demo", spec)
-        guard = re.search(r'case "\$\{CFLAGS-\}" in\n.*?\nesac', recipe, re.S)
+        # makepkg adds its LTO flags for the build functions, so the guard must run there.
+        self.assertNotIn("export CFLAGS", recipe.split("_lto_objects() {", 1)[0])
+        self.assertRegex(recipe, r'build\(\) \{\n    cd "\$srcdir/demo"\n    _lto_objects\n')
+        self.assertRegex(recipe, r'check\(\) \{\n    cd "\$srcdir/demo"\n    _lto_objects\n')
+        guard = re.search(r"_lto_objects\(\) \{\n.*?\n\}", recipe, re.S)
         self.assertIsNotNone(guard)
 
         def flags(cflags):
             return subprocess.check_output(
-                ["bash", "-c", guard.group(0) + '\nprintf %s "$CFLAGS"'],
+                ["bash", "-c", guard.group(0) + '\n_lto_objects\nprintf %s "$CFLAGS"'],
                 env={**os.environ, "CFLAGS": cflags}, text=True)
 
         self.assertEqual(flags("-O2 -flto=auto"), "-O2 -flto=auto -ffat-lto-objects")
